@@ -1,0 +1,71 @@
+name: Radar de Editais
+
+on:
+  schedule:
+    - cron: '0 11 * * *'
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: Mostrar novidades nos logs sem enviar alertas
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radar-editais
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: Instalar dependências
+        run: python -m pip install -r requirements.txt
+
+      - name: Consultar fontes e processar novidades
+        env:
+          SIMULAR: ${{ github.event_name == 'workflow_dispatch' && inputs.simular }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [[ "$SIMULAR" == true ]]; then
+            python -B radar.py --simular
+          else
+            python -B radar.py
+          fi
+
+      - name: Salvar links entregues
+        if: ${{ !cancelled() }}
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if git diff --quiet -- vistos.json; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- vistos.json
+          git commit -m 'Atualiza links já notificados'
+          for tentativa in 1 2 3; do
+            if git push origin "HEAD:refs/heads/$BRANCH"; then
+              exit 0
+            fi
+            if [[ "$tentativa" != 3 ]]; then
+              git pull --rebase origin "$BRANCH"
+            fi
+          done
+          exit 1

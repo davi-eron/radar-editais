@@ -1,0 +1,88 @@
+{
+  "fontes": [
+    {
+      "nome": "FAPERN (RN)",
+      "tipo": "html",
+      "url": "https://www.fapern.rn.gov.br/documentos/Editais/",
+      "seletor_anual": ".folder-title a[href*='/Editais%20{ano}/']",
+      "seletor": ".folder-title a[href], a.document-link[href]",
+      "padrao_link": "(?i)fapern\\.rn\\.gov\\.br/(?:documentos/Editais/Editais%20\\d{4}/[^/?#]+|wp-json/nextcloud/v1/download\\?)"
+    },
+    {
+      "nome": "Sebrae Startups",
+      "tipo": "html",
+      "url": "https://observatorio.sebraestartups.com.br/pt-br/oportunidades",
+      "seletor": "main div.rounded-xl:has(h2) a[href]",
+      "cartao": "div.rounded-xl:has(h2)",
+      "titulo": "h2"
+    },
+    {
+      "nome": "Finep",
+      "tipo": "finep",
+      "url": "https://www.finep.gov.br/o/c/chamadapublicas?sort=dataDePublicacao%3Adesc&pageSize=50"
+    },
+    {
+      "nome": "Metrópole Parque (Inova Metrópole / IMD-UFRN)",
+      "tipo": "html",
+      "url": "https://www.imd.ufrn.br/portal/noticias/rotulo/Parque%20Tecnol%C3%B3gico",
+      "seletor": ".card-noticia h5.card-title a[href]",
+      "cartao": ".card-body",
+      "padrao_link": "ufrn\\.br/portal/noticias/\\d+/",
+      "foco_titulo": "\\b(edita(?:l|is)|inscri(?:cao|coes)|chamadas?|bolsas?|subvenc(?:ao|oes)|hackathons?)\\b"
+    },
+    {
+      "nome": "IFRN (Propi)",
+      "tipo": "html",
+      "url": "https://portal.ifrn.edu.br/institucional/pesquisa-pos-graduacao-e-inovacao/editais-e-chamadas-publicas/",
+      "seletor_anual": "a[href*='/editais-{ano}/']",
+      "seletor": ".block-card li a[href]",
+      "padrao_link": "portal\\.ifrn\\.edu\\.br/.*/editais-\\d{4}/[^/]+",
+      "titulo": "h2, p:not(.btn-inline)"
+    },
+    {
+      "nome": "InovAtiva Brasil",
+      "tipo": "html",
+      "url": "https://inovativa.online/",
+      "seletor": "a[href*='/pre-inscricoes']",
+      "cartao": "div.e-con-inner",
+      "titulo": ".elementor-heading-title",
+      "padrao_link": "inovativa\\.online/pre-inscricoes"
+    },
+    {
+      "nome": "TAIKAI",
+      "tipo": "html",
+      "url": "https://taikai.network/hackathons",
+      "seletor": "a[href*='/hackathons/']",
+      "padrao_link": "taikai\\.network/(?:[^/]+/)+hackathons/[^/?#]+",
+      "hackathons": true
+    },
+    {
+      "nome": "Devpost",
+      "tipo": "devpost",
+      "url": "https://devpost.com/api/hackathons?status=open&status=upcoming&per_page=15"
+    },
+    {
+      "nome": "Starfield Labs (LabLab AI)",
+      "tipo": "html",
+      "url": "https://starfieldlabs.ai/ai-hackathons",
+      "seletor": "article h2 a[href]",
+      "cartao": "article",
+      "padrao_link": "starfieldlabs\\.ai/ai-hackathons/[^/?#]+",
+      "hackathons": true
+    }
+  ],
+  "rss": [],
+  "exemplo_rss": {
+    "nome": "Google Alerts · Centelha RN",
+    "url": "https://www.google.com/alerts/feeds/ID_DO_USUARIO/ID_DO_ALERTA"
+  },
+  "consultas_sugeridas": [
+    "\"edital\" \"subvenção\" \"Rio Grande do Norte\"",
+    "\"Centelha\" \"RN\"",
+    "\"Startup Nordeste\" \"inscrições\"",
+    "\"FAPERN\" \"edital\" \"inovação\"",
+    "\"FINEP\" \"SEBRAE\" \"chamada pública\"",
+    "\"Tecnova\" \"Rio Grande do Norte\"",
+    "\"hackathon\" \"prêmio\" \"inscrições\""
+  ]
+}
