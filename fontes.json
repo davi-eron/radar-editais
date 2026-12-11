@@ -1,6 +1,47 @@
 {
   "fontes": [
     {
+      "nome": "Centelha RN (Sebrae e FAPERN)",
+      "tipo": "programa",
+      "url": "https://programacentelha.com.br/rn/"
+    },
+    {
+      "nome": "Sebrae RN · Inovação e Tecnologia",
+      "tipo": "html",
+      "url": "https://rn.agenciasebrae.com.br/inovacao-e-tecnologia/",
+      "seletor": "main a[href]",
+      "padrao_link": "rn\\.agenciasebrae\\.com\\.br/inovacao-e-tecnologia/[^/?#]+",
+      "foco_titulo": "\\b(?:editais|edital|inscricoes|chamada|centelha|tecnova|premio|hackathon|desafio|subvencao)\\b"
+    },
+    {
+      "nome": "Sebrae RN · Projetos e Parcerias",
+      "tipo": "html",
+      "url": "https://rn.agenciasebrae.com.br/projetos-e-parcerias/",
+      "seletor": "main a[href]",
+      "padrao_link": "rn\\.agenciasebrae\\.com\\.br/projetos-e-parcerias/[^/?#]+",
+      "foco_titulo": "\\b(?:editais|edital|inscricoes|chamada|centelha|tecnova|premio|hackathon|desafio|subvencao)\\b"
+    },
+    {
+      "nome": "Sebrae RN e Funpec · Inovação Aberta",
+      "tipo": "programa",
+      "url": "https://sebrae-funpec-inovacao-aberta.avati.com.br/"
+    },
+    {
+      "nome": "Samsung · Solve for Tomorrow Brasil",
+      "tipo": "programa",
+      "url": "https://solvefortomorrowbrasil.com.br/",
+      "regras_complementares": "https://solvefortomorrowbrasil.com.br/premiacao",
+      "observacao": "Projeto em equipe com professor orientador. Confira o regulamento da edição."
+    },
+    {
+      "nome": "Apple · Swift Student Challenge",
+      "tipo": "programa",
+      "url": "https://developer.apple.com/br/swift-student-challenge/",
+      "regras_complementares": "https://developer.apple.com/br/swift-student-challenge/policy/",
+      "gratuidade_quando": "registro gratuito na apple como desenvolvedor",
+      "observacao": "Inscrição individual. No Brasil, idade mínima de 16 anos. Confira os requisitos de Xcode ou Swift Playground."
+    },
+    {
       "nome": "FAPERN (RN)",
       "tipo": "html",
       "url": "https://www.fapern.rn.gov.br/documentos/Editais/",
@@ -14,7 +55,8 @@
       "url": "https://observatorio.sebraestartups.com.br/pt-br/oportunidades",
       "seletor": "main div.rounded-xl:has(h2) a[href]",
       "cartao": "div.rounded-xl:has(h2)",
-      "titulo": "h2"
+      "titulo": "h2",
+      "dominios": ["sebrae.com.br", "sebraestartups.com.br", "finep.gov.br"]
     },
     {
       "nome": "Finep",
@@ -59,7 +101,8 @@
     {
       "nome": "Devpost",
       "tipo": "devpost",
-      "url": "https://devpost.com/api/hackathons?status=open&status=upcoming&per_page=15"
+      "url": "https://devpost.com/api/hackathons?status=open&per_page=25",
+      "limite_verificacao": 25
     },
     {
       "nome": "Starfield Labs (LabLab AI)",
@@ -74,7 +117,8 @@
   "rss": [],
   "exemplo_rss": {
     "nome": "Google Alerts · Centelha RN",
-    "url": "https://www.google.com/alerts/feeds/ID_DO_USUARIO/ID_DO_ALERTA"
+    "url": "https://www.google.com/alerts/feeds/ID_DO_USUARIO/ID_DO_ALERTA",
+    "dominios": ["programacentelha.com.br", "agenciasebrae.com.br", "fapern.rn.gov.br"]
   },
   "consultas_sugeridas": [
     "\"edital\" \"subvenção\" \"Rio Grande do Norte\"",
@@ -83,6 +127,9 @@
     "\"FAPERN\" \"edital\" \"inovação\"",
     "\"FINEP\" \"SEBRAE\" \"chamada pública\"",
     "\"Tecnova\" \"Rio Grande do Norte\"",
-    "\"hackathon\" \"prêmio\" \"inscrições\""
+    "\"hackathon\" \"prêmio\" \"inscrições\"",
+    "site:new.c.mi.com/global \"challenge\" \"prizes\"",
+    "site:news.samsung.com/br \"Solve for Tomorrow\" \"inscrições\"",
+    "site:developer.apple.com \"Swift Student Challenge\" \"submissions\""
   ]
 }

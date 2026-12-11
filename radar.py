@@ -7,8 +7,8 @@ import re
 import tempfile
 import time
 import unicodedata
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
@@ -16,6 +16,8 @@ import feedparser
 import requests
 from bs4 import BeautifulSoup
 from soupsieve import SelectorSyntaxError, closest
+
+from triagem import DINHEIRO, Evidencias, intervalo, normalizar as normalizar_regras, prazo_aberto, verificar
 
 
 PASTA = Path(__file__).resolve().parent
@@ -29,7 +31,7 @@ POSITIVAS = (
     "edital", "chamada", "subvenção", "fomento", "startup", "centelha", "tecnova",
     "catalisa", "hackathon", "bolsa", "inovação", "pré-aceleração", "aceleração",
     "pré-incubação", "incubação", "prêmio", "seleção", "seleções", "subvenções",
-    "prize", "maratona de programação",
+    "prize", "maratona de programação", "desafio", "challenge", "solve for tomorrow",
 )
 NEGATIVAS = (
     "resultado final", "resultados finais", "homologação", "retificação de contrato",
@@ -43,6 +45,7 @@ ENCERRADAS = (
     "registration closed", "registrations closed", "celebrating results",
 )
 PREFERENCIAS = (
+    (6, ("centelha", "sebrae", "startup nordeste")),
     (3, ("pessoa física", "pessoas físicas", "sem cnpj", "sem empresa formalizada",
          "cnpj após aprovação", "cnpj após a aprovação")),
     (2, ("rio grande do norte", "rn", "parelhas", "ifrn", "nordeste", "online", "remoto")),
@@ -50,13 +53,6 @@ PREFERENCIAS = (
     (1, ("software", "inteligência artificial", "artificial intelligence", "automação",
          "aplicativo", "mobile", "tecnologia", "inovação", "socioambiental")),
 )
-HACKATHON = re.compile(r"\b(?:hackathons?|maratonas? de programacao)\b")
-NUMERO = r"[0.,]*[1-9][\d.,]*"
-VALOR = rf"(?:(?:r\$|us\$|\$|€|£|brl|usd|eur|gbp)\s*{NUMERO}|(?<![\d.,]){NUMERO}\s*(?:r\$|us\$|\$|€|£|reais\b|dolares\b|euros\b))"
-PREMIO_COM_VALOR = re.compile(rf"(?:\bpr(?:emio|ize)s?\b.{{0,32}}{VALOR}|{VALOR}.{{0,65}}\bpr(?:emio|ize)s?\b)")
-PREMIO_EM_DINHEIRO = re.compile(rf"(?:\b(?:cash (?:prize|award)s?|premios? em dinheiro)\b|{VALOR}\s*(?:in cash|em dinheiro)\b)")
-RECOMPENSA_NAO_MONETARIA = re.compile(r"\b(?:credit|credits|credito|creditos|voucher|vouchers|tokens?|vale\s+compras)\b")
-PRAZO_BR = re.compile(r"\b(?:inscricoes ate|prazo de inscricao\s*:)\s*(\d{1,2}/\d{1,2}/\d{4})\b")
 RASTREAMENTO = {"fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid"}
 LOG = logging.getLogger("radar")
 
@@ -68,6 +64,19 @@ class Oportunidade:
     fonte: str
     resumo: str = ""
     hackathon: bool = False
+    janela: tuple[date, date] | None = None
+    texto_oficial: str = ""
+    evidencias: Evidencias | None = None
+    edicao_anual: bool = False
+    observacao: str = ""
+
+    def link_historico(self):
+        if not self.edicao_anual or self.evidencias is None:
+            return self.link
+        url = urlsplit(self.link)
+        consulta = parse_qsl(url.query, keep_blank_values=True)
+        consulta.append(("radar_edicao", str(self.evidencias.prazo.year)))
+        return urlunsplit(url._replace(query=urlencode(consulta)))
 
 
 @dataclass(frozen=True)
@@ -126,23 +135,12 @@ def data_de_deteccao():
     return datetime.now(HORARIO_BRASILIA).date()
 
 
-def classificar(item, hoje):
+def classificar(item):
     texto = normalizar(f"{item.titulo} {item.resumo}")
     if REGRA_NEGATIVA.search(texto) or not (item.hackathon or REGRA_POSITIVA.search(texto)):
         return None
-    prazo = PRAZO_BR.search(texto)
-    if prazo:
-        try:
-            if datetime.strptime(prazo[1], "%d/%m/%Y").date() < hoje:
-                return None
-        except ValueError:
-            pass
-    if item.hackathon or HACKATHON.search(texto):
-        dinheiro = PREMIO_EM_DINHEIRO.search(texto)
-        valor_anunciado = PREMIO_COM_VALOR.search(texto) and not RECOMPENSA_NAO_MONETARIA.search(texto)
-        if not (dinheiro or valor_anunciado):
-            return None
-    return sum(peso for peso, regra in REGRA_PREFERENCIAS if regra.search(texto))
+    contexto = normalizar(f"{texto} {item.fonte}")
+    return sum(peso for peso, regra in REGRA_PREFERENCIAS if regra.search(contexto))
 
 
 def obter(session, url):
@@ -154,6 +152,58 @@ def obter(session, url):
 def ler_pagina(session, url):
     resposta = obter(session, url)
     return BeautifulSoup(resposta.content, "html.parser"), resposta.url
+
+
+def texto_principal(pagina, seletor=None):
+    corpo = pagina.select_one(seletor) if seletor else pagina.find("main") or pagina.find("article") or pagina.body
+    if not corpo:
+        return ""
+    for elemento in corpo.select("script, style, header, footer, nav, aside"):
+        elemento.decompose()
+    return texto_limpo(corpo.get_text(" ", strip=True))
+
+
+def dominio_permitido(url, fonte):
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    padrao = (urlsplit(fonte["url"]).hostname or "").removeprefix("www.")
+    return any(host == dominio or host.endswith(f".{dominio}") for dominio in fonte.get("dominios", [padrao]))
+
+
+def verificar_item(session, fonte, item, hoje):
+    texto = item.texto_oficial
+    if not texto:
+        if not dominio_permitido(item.link, fonte):
+            return None
+        pagina, url = ler_pagina(session, item.link)
+        if not dominio_permitido(url, fonte):
+            return None
+        if fonte["tipo"] == "devpost":
+            texto = texto_devpost(session, pagina, url, item)
+        else:
+            texto = texto_principal(pagina, fonte.get("seletor_oficial"))
+    if not texto:
+        return None
+    criterio_gratis = fonte.get("gratuidade_quando")
+    gratuito = bool(criterio_gratis and criterio_gratis in normalizar_regras(texto))
+    evidencias = verificar(item.titulo, texto, hoje, janela=item.janela, gratuito=gratuito)
+    return replace(item, evidencias=evidencias, observacao=fonte.get("observacao", "")) if evidencias else None
+
+
+def coletar_programa(session, fonte, hoje):
+    pagina, url = ler_pagina(session, fonte["url"])
+    if not dominio_permitido(url, fonte):
+        raise ValueError("o programa redirecionou para um domínio fora da configuração")
+    texto = texto_principal(pagina, fonte.get("seletor_oficial"))
+    if not texto:
+        raise ValueError("não foi encontrado o conteúdo do programa")
+    titulo = fonte["nome"]
+    if config := fonte.get("regras_complementares"):
+        # Só consulta a regra complementar quando existe janela válida na página da edição.
+        if prazo_aberto(normalizar_regras(texto), hoje):
+            regra, endereco = ler_pagina(session, config)
+            if dominio_permitido(endereco, fonte):
+                texto += " " + texto_principal(regra)
+    return [Oportunidade(titulo, url, fonte["nome"], "Edital de inovação", texto_oficial=texto, edicao_anual=True)]
 
 
 def coletar_html(session, fonte, hoje):
@@ -219,48 +269,61 @@ def coletar_finep(session, fonte, hoje):
     for chamada in chamadas:
         if chamada["situacao"]["key"] != "aberta":
             continue
-        prazo = chamada.get("prazoProposto") or chamada.get("vigenciaFim")
-        if prazo and datetime.fromisoformat(prazo).astimezone(HORARIO_BRASILIA).date() < hoje:
+        prazo = chamada.get("prazoProposto")
+        if not prazo:
+            continue
+        fechamento = datetime.fromisoformat(prazo).astimezone(HORARIO_BRASILIA)
+        dia = fechamento.date()
+        if dia < hoje or (dia == hoje and fechamento <= datetime.now(HORARIO_BRASILIA)):
             continue
         titulo = texto_limpo(chamada.get("titulo"))
         link = urljoin(resposta.url, f"/e/chamada-publica/222684/{int(chamada['id'])}")
         tipo = chamada.get("tipoDeOportunidade", {}).get("name", "")
-        descricao = texto_limpo(chamada.get("descricaoRawText"))[:500]
+        descricao = texto_limpo(chamada.get("descricaoRawText"))
         if titulo:
-            itens.append(Oportunidade(titulo, link, fonte["nome"], f"Chamada pública {tipo} {descricao}"))
+            itens.append(Oportunidade(titulo, link, fonte["nome"], f"Chamada pública {tipo}",
+                                      janela=(hoje, fechamento.date()), texto_oficial=descricao))
     return itens
 
 
-def coletar_devpost(session, fonte, _hoje):
+def coletar_devpost(session, fonte, hoje):
     resposta = obter(session, fonte["url"])
     eventos = resposta.json()["hackathons"]
     if not isinstance(eventos, list):
         raise ValueError("listagem inesperada na resposta do Devpost")
     itens = []
     for evento in eventos:
-        if evento.get("invite_only") or evento.get("open_state", "").lower() not in {"open", "upcoming"}:
+        if evento.get("invite_only") or evento.get("open_state", "").lower() != "open":
             continue
         link = url_canonica(evento.get("url", ""), resposta.url)
         titulo = texto_limpo(evento.get("title"))
         premio = BeautifulSoup(evento.get("prize_amount") or "", "html.parser").get_text(" ", strip=True)
-        if not link or not titulo or not re.search(VALOR, normalizar(premio)):
+        janela = intervalo(texto_limpo(evento.get("submission_period_dates")).casefold())
+        local = (evento.get("displayed_location") or {}).get("location", "")
+        if (not link or not dominio_permitido(link, fonte) or not titulo or not janela
+                or not janela[0] <= hoje <= janela[1] or "online" not in normalizar(local)
+                or not re.search(DINHEIRO, normalizar(premio))):
             continue
-        try:
-            pagina, _ = ler_pagina(session, link)
-        except requests.RequestException as erro:
-            codigo = erro.response.status_code if erro.response is not None else type(erro).__name__
-            LOG.warning("%s: prêmio de %s indisponível (%s)", fonte["nome"], titulo, codigo)
-            continue
-        # O total da listagem também pode incluir créditos ou produtos.
-        premios = pagina.select('a[href="#prizes"], #prizes')
-        resumo = texto_limpo(" ".join(secao.get_text(" ", strip=True) for secao in premios))
-        if PREMIO_EM_DINHEIRO.search(normalizar(resumo)):
-            local = (evento.get("displayed_location") or {}).get("location", "")
-            itens.append(Oportunidade(titulo, link, fonte["nome"], f"{resumo} {local}", True))
+        itens.append(Oportunidade(titulo, link, fonte["nome"], local, True, janela))
     return itens
 
 
-COLETORES = {"html": coletar_html, "rss": coletar_rss, "finep": coletar_finep, "devpost": coletar_devpost}
+def texto_devpost(session, pagina, endereco, item):
+    ancora = pagina.select_one('a[href$="/rules"]')
+    regras = url_canonica(ancora["href"], endereco) if ancora else ""
+    if not regras or urlsplit(regras).hostname != urlsplit(endereco).hostname:
+        return ""
+    regulamento, final = ler_pagina(session, regras)
+    if urlsplit(final).hostname != urlsplit(endereco).hostname:
+        return ""
+    premios = " ".join(secao.get_text(" ", strip=True) for secao in pagina.select('a[href="#prizes"], #prizes'))
+    return f"Hackathon {item.resumo}. {premios}. {texto_principal(pagina)} {texto_principal(regulamento)}"
+
+
+COLETORES = {
+    "html": coletar_html, "rss": coletar_rss, "finep": coletar_finep,
+    "devpost": coletar_devpost, "programa": coletar_programa,
+}
 
 
 def carregar_fontes(caminho):
@@ -288,15 +351,35 @@ def coletar_novidades(session, fontes, vistos, hoje):
             LOG.warning("%s: falha na leitura (%s)", fonte["nome"], erro)
             continue
         sucessos += 1
-        LOG.info("%s: %d itens coletados", fonte["nome"], len(itens))
+        confirmados = 0
+        consultados = set()
         for item in itens:
             chave = chave_url(item.link)
-            peso = classificar(item, hoje)
-            if chave in vistos or peso is None:
+            peso = classificar(item)
+            if chave in vistos or chave in consultados or peso is None:
                 continue
+            if len(consultados) >= fonte.get("limite_verificacao", 12):
+                break
+            consultados.add(chave)
+            try:
+                item = verificar_item(session, fonte, item, hoje)
+            except requests.RequestException as erro:
+                codigo = erro.response.status_code if erro.response is not None else type(erro).__name__
+                LOG.warning("%s: página da oportunidade indisponível (%s)", fonte["nome"], codigo)
+                continue
+            except (ValueError, SelectorSyntaxError) as erro:
+                LOG.warning("%s: regras da oportunidade não puderam ser lidas (%s)", fonte["nome"], erro)
+                continue
+            if item is None:
+                continue
+            chave = chave_url(item.link_historico())
+            if chave in vistos:
+                continue
+            confirmados += 1
             anterior = candidatos.get(chave)
             if anterior is None or peso > anterior[0]:
                 candidatos[chave] = (peso, item)
+        LOG.info("%s: %d candidatos, %d novidades verificadas", fonte["nome"], len(itens), confirmados)
     ordem = sorted(candidatos.values(), key=lambda par: par[0], reverse=True)
     return [item for _, item in ordem], sucessos
 
@@ -340,22 +423,30 @@ def configurar_destino():
 
 def montar_mensagem(destino, item, hoje):
     data = hoje.strftime("%d/%m/%Y")
+    prazo = item.evidencias.prazo.strftime("%d/%m/%Y")
+    premio = item.evidencias.premiacao
     if destino.canal == "Discord":
         return {
             "allowed_mentions": {"parse": []},
             "embeds": [{
                 "title": item.titulo[:256],
                 "url": item.link,
+                **({"description": item.observacao} if item.observacao else {}),
                 "color": 0x136D5E,
                 "fields": [
-                    {"name": "Fonte", "value": item.fonte[:256], "inline": True},
-                    {"name": "Detectado em", "value": data, "inline": True},
+                    {"name": "Inscrições até", "value": prazo, "inline": True},
+                    {"name": "Participação", "value": "Gratuita", "inline": True},
+                    {"name": "Premiação", "value": premio, "inline": False},
                 ],
+                "footer": {"text": f"{item.fonte[:256]} · Detectado em {data}"},
             }],
         }
+    observacao = f"{item.observacao}\n" if item.observacao else ""
     return {
         "chat_id": destino.chat_id,
-        "text": f"{item.titulo[:256]}\nFonte: {item.fonte[:256]}\nDetectado em: {data}\n{item.link}",
+        "text": (f"{item.titulo[:256]}\nInscrições até: {prazo}\nParticipação gratuita\n"
+                 f"Premiação: {premio}\n{observacao}"
+                 f"{item.fonte[:256]} · Detectado em {data}\n{item.link}"),
         "link_preview_options": {"is_disabled": True},
     }
 
@@ -421,7 +512,7 @@ def main(argv=None):
                 if indice:
                     time.sleep(2.1)
                 enviar(session, destino, item, hoje)
-                vistos.append(item.link)
+                vistos.append(item.link_historico())
                 salvar_vistos(historico, vistos)
                 LOG.info("Alerta enviado via %s: %s", destino.canal, item.titulo)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as erro:
