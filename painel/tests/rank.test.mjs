@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { classificacao, dataExibida, dataLocal, janela, pontuacao, priorizar } from '../site/rank.mjs';
+import {
+  classificacao, dataDestaque, dataExibida, dataLocal, diasRestantes,
+  inscricaoRegistrada, janela, pontuacao, priorizar, urgenciaPrazo
+} from '../site/rank.mjs';
 
 const catalogo = JSON.parse(await readFile(new URL('../dados/inicial.json', import.meta.url), 'utf8'));
 const agora = new Date('2026-12-15T15:00:00Z');
@@ -45,4 +48,34 @@ test('o catálogo tem IDs únicos, prazos coerentes, fontes HTTPS e pontuações
   const ranking = priorizar(catalogo, 'relevancia', agora);
   assert.equal(classificacao(ranking[0], agora), 'pronta');
   assert.ok(ranking.indexOf(obter('callin-jan-2027')) < ranking.indexOf(obter('stem-for-tomorrow')));
+});
+
+test('ordenação por prazo prioriza prazos mais próximos, inclusive itens só com data de entrega', () => {
+  const ref = new Date('2026-12-17T14:00:00Z');
+  const porPrazo = priorizar(catalogo, 'prazo', ref);
+  assert.equal(porPrazo[0].id, 'jam-for-the-planet-iv');
+  assert.equal(porPrazo[1].id, 'fireworks-ultrafast');
+  assert.ok(porPrazo.indexOf(obter('fireworks-ultrafast')) < porPrazo.indexOf(obter('clickhouse-data-for-good')));
+});
+
+test('urgência e datas em destaque refletem contagem regressiva, horário e fluxo contínuo', () => {
+  const ref = new Date('2026-12-17T14:00:00Z');
+  assert.equal(diasRestantes('2026-12-20', ref), 3);
+  assert.equal(urgenciaPrazo(obter('jam-for-the-planet-iv'), ref).nivel, 'critico');
+  assert.equal(urgenciaPrazo(obter('jam-for-the-planet-iv'), ref).rotulo, 'Faltam 3 dias');
+  assert.equal(urgenciaPrazo(obter('fireworks-ultrafast'), ref).nivel, 'alerta');
+  assert.equal(urgenciaPrazo(obter('fireworks-ultrafast'), ref).rotulo, 'Entrega em 4 dias');
+  assert.equal(urgenciaPrazo(obter('emergent-ventures'), ref).nivel, 'continua');
+  assert.equal(urgenciaPrazo(obter('apple-swift-2027'), ref).nivel, 'futura');
+  assert.match(dataDestaque('2027-01-07', '2027-01-07T19:59:00-03:00'), /07\/01\/2027 · 19:59$/);
+});
+
+test('controle de inscrição reconhece estados inscritos e pendentes', () => {
+  assert.equal(inscricaoRegistrada({ situacao: 'inscrito' }), true);
+  assert.equal(inscricaoRegistrada({ situacao: 'enviado' }), true);
+  assert.equal(inscricaoRegistrada({ situacao: 'resultado' }), true);
+  assert.equal(inscricaoRegistrada({ situacao: 'avaliar' }), false);
+  assert.equal(inscricaoRegistrada({ situacao: 'preparar' }), false);
+  assert.equal(inscricaoRegistrada({ situacao: 'descartado' }), false);
+  assert.equal(inscricaoRegistrada(undefined), false);
 });

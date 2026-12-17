@@ -1,5 +1,9 @@
 import config from './config.mjs';
-import { categorias, premios, modalidades, situacoes, dataLocal, dataExibida, janela, classificacao, pontuacao, priorizar } from './rank.mjs';
+import {
+  categorias, premios, modalidades, situacoes,
+  dataLocal, dataExibida, dataDestaque, diasRestantes,
+  inscricaoRegistrada, janela, urgenciaPrazo, classificacao, pontuacao, priorizar
+} from './rank.mjs';
 
 const get = id => document.getElementById(id);
 const login = get('login');
@@ -11,9 +15,14 @@ const formatTime = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Fortale
 const publico = config.publico === true;
 const modoLocal = publico || (config.preview === true && (location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)));
 const expansao = { abertas: 'Inscrições abertas', acompanhamento: 'Acompanhamento', acompanhar: 'Próximas chamadas', arquivo: 'Fora do perfil e encerradas' };
+const sufixoInscricao = { todas: '', faltam: ' · Faltam inscrever', inscritos: ' · Já inscritos' };
 const situacaoOportunidade = { pronta: 'Compatível', pendente: 'A verificar', incompativel: 'Fora do perfil', arquivo: 'Em observação' };
-const marcas = ['categoria', 'modalidade', 'status', 'titulo', 'organizador', 'resumo', 'premio', 'prazo', 'modo', 'regra', 'metadados', 'andamento'];
-const dados = { catalogo: [], andamento: [], modo: 'abertas', sessao: null };
+const marcas = [
+  'categoria', 'modalidade', 'status', 'inscricao_badge', 'titulo', 'organizador',
+  'datas_box', 'urgencia', 'urgencia_extra', 'data1_label', 'data1_valor', 'data2_box', 'data2_label', 'data2_valor',
+  'resumo', 'premio', 'modo', 'idioma', 'regra', 'metadados', 'andamento'
+];
+const dados = { catalogo: [], andamento: [], modo: 'abertas', inscricao: 'todas', sessao: null };
 const inscricoesPendentes = new Set();
 let client;
 let authSequence = 0;
@@ -45,8 +54,9 @@ function progresso(id, membro) {
   return dados.andamento.find(item => item.oportunidade_id === id && item.membro_id === membro);
 }
 
-function inscricaoRegistrada(registro) {
-  return ['inscrito', 'enviado', 'resultado'].includes(registro?.situacao);
+function acompanhamentoRelevante(info) {
+  if (!info) return false;
+  return info.situacao !== 'avaliar' || Boolean(info.responsavel?.trim()) || Boolean(info.notas?.trim());
 }
 
 function linkSeguro(link) {
@@ -60,26 +70,82 @@ function linkSeguro(link) {
 
 function montarCard(item, agora) {
   const card = get('card').content.cloneNode(true);
+  const article = card.querySelector('.card');
   const campos = Object.fromEntries(marcas.map(chave => [chave, card.querySelector(`[data-field=${chave}]`)]));
   const resultado = classificacao(item, agora);
   const fase = janela(item, agora);
+  const urgencia = urgenciaPrazo(item, agora);
+  const equipe = progresso(item.id, null);
+  const registrada = inscricaoRegistrada(equipe);
   const modos = [item.solo ? 'Solo' : '', item.equipe ? 'Equipe de 4' : ''].filter(Boolean).join(' ou ');
   const detalhes = [
     `Verificada em ${dataExibida(item.verificada_em)}`,
-    `Idioma da entrega: ${item.idioma}`,
     item.inscricao_inicio ? `Início das inscrições: ${dataExibida(item.inscricao_inicio)}` : '',
     item.entrega_fim ? `Entrega: ${dataExibida(item.entrega_fim)}` : '',
     resultado === 'pronta' ? `Relevância: ${pontuacao(item, agora)}/100` : ''
   ];
   const estado = fase === 'encerrada' ? 'Encerrada' : situacaoOportunidade[resultado];
+
+  article.dataset.registered = String(registrada);
+  article.dataset.urgency = registrada ? 'inscrito' : urgencia.nivel;
+
+  let data1Label = 'Inscrição até';
+  let data1Valor = item.inscricao_fim ? dataDestaque(item.inscricao_fim, item.inscricao_fim_em) : 'Fluxo contínuo';
+  let data2Label = 'Entrega do projeto';
+  let data2Valor = 'Ver regulamento';
+
+  if (fase === 'acompanhar') {
+    data1Label = 'Abertura';
+    data1Valor = item.inscricao_inicio ? dataDestaque(item.inscricao_inicio) : 'A confirmar';
+    data2Label = item.inscricao_fim ? 'Encerramento previsto' : 'Entrega';
+    data2Valor = item.inscricao_fim
+      ? dataDestaque(item.inscricao_fim, item.inscricao_fim_em)
+      : item.entrega_fim ? dataDestaque(item.entrega_fim) : 'A confirmar';
+  } else if (!item.inscricao_fim && item.entrega_fim) {
+    data1Label = 'Entrega final';
+    data1Valor = dataDestaque(item.entrega_fim);
+    data2Label = 'Inscrição';
+    data2Valor = 'Até a entrega · ver regras';
+  } else if (item.entrega_fim) {
+    data2Valor = item.inscricao_fim && item.entrega_fim === item.inscricao_fim
+      ? 'Mesmo dia da inscrição'
+      : dataDestaque(item.entrega_fim);
+  }
+
+  let urgenciaExtra = '';
+  if (fase === 'aberta' && item.entrega_fim && item.inscricao_fim && item.entrega_fim !== item.inscricao_fim) {
+    const diasEntrega = diasRestantes(item.entrega_fim, agora);
+    if (diasEntrega === 0) urgenciaExtra = 'Entrega hoje';
+    else if (diasEntrega === 1) urgenciaExtra = 'Entrega amanhã';
+    else if (diasEntrega > 1) urgenciaExtra = `Entrega em ${diasEntrega} dias`;
+  }
+
   const texto = {
     categoria: categorias[item.categoria], modalidade: modalidades[item.modalidade], status: estado,
     titulo: item.titulo, organizador: item.organizador, resumo: item.resumo, premio: item.premio,
-    prazo: dataExibida(item.inscricao_fim, item.inscricao_fim_em), modo: modos || 'Consulte as regras',
+    modo: modos || 'Consulte as regras', idioma: item.idioma,
+    urgencia: urgencia.rotulo, data1_label: data1Label, data1_valor: data1Valor,
+    data2_label: data2Label, data2_valor: data2Valor,
     regra: item.regra, metadados: detalhes.filter(Boolean).join(' · ')
   };
   for (const [chave, valor] of Object.entries(texto)) campos[chave].textContent = valor;
   campos.status.dataset.kind = resultado;
+  campos.datas_box.dataset.urgency = urgencia.nivel;
+  campos.urgencia.dataset.level = urgencia.nivel;
+  campos.urgencia_extra.textContent = urgenciaExtra;
+  campos.urgencia_extra.hidden = !urgenciaExtra;
+
+  if (registrada) {
+    campos.inscricao_badge.textContent = equipe.situacao === 'enviado' ? '✓ Enviado' : equipe.situacao === 'resultado' ? '✓ Resultado' : '✓ Equipe inscrita';
+    campos.inscricao_badge.dataset.state = 'inscrito';
+    campos.inscricao_badge.hidden = false;
+  } else if (fase === 'aberta' && resultado !== 'incompativel') {
+    campos.inscricao_badge.textContent = 'Falta inscrever';
+    campos.inscricao_badge.dataset.state = 'pendente';
+    campos.inscricao_badge.hidden = false;
+  } else {
+    campos.inscricao_badge.hidden = true;
+  }
 
   const link = card.querySelector('[data-field=link]');
   const destino = linkSeguro(item.fonte);
@@ -87,18 +153,33 @@ function montarCard(item, agora) {
   else link.hidden = true;
 
   for (const botao of card.querySelectorAll('[data-action]')) botao.dataset.id = item.id;
-  const equipe = progresso(item.id, null);
   const inscrever = card.querySelector('[data-action=register]');
-  inscrever.hidden = item.categoria !== 'hackathon';
   inscrever.disabled = inscricoesPendentes.has(item.id);
-  if (inscricaoRegistrada(equipe)) {
-    inscrever.textContent = 'Editar inscrição da equipe';
+  if (equipe?.situacao === 'enviado') {
+    inscrever.textContent = '✓ Enviado';
     inscrever.dataset.registered = 'true';
+    inscrever.title = 'Abrir acompanhamento da equipe';
+  } else if (equipe?.situacao === 'resultado') {
+    inscrever.textContent = '✓ Resultado';
+    inscrever.dataset.registered = 'true';
+    inscrever.title = 'Abrir acompanhamento da equipe';
+  } else if (equipe?.situacao === 'inscrito') {
+    inscrever.textContent = '✓ Inscrito · Desmarcar';
+    inscrever.dataset.registered = 'true';
+    inscrever.title = 'Clique para desmarcar a inscrição da equipe';
+  } else {
+    inscrever.textContent = 'Marcar inscrito';
+    inscrever.dataset.registered = 'false';
+    inscrever.title = 'Marcar que a equipe já concluiu a inscrição';
   }
+
   const solo = progresso(item.id, dados.sessao?.user.id ?? 'preview');
-  const andamentos = [[equipe, 'Equipe'], [solo, 'Meu solo']].filter(([info]) => info);
+  const andamentos = [[equipe, 'Equipe'], [solo, 'Meu solo']].filter(([info]) => acompanhamentoRelevante(info));
   campos.andamento.hidden = !andamentos.length;
-  campos.andamento.textContent = andamentos.map(([info, nome]) => `${nome} · ${situacoes[info.situacao]}${info.responsavel ? ` · ${info.responsavel}` : ''}`).join('\n');
+  campos.andamento.textContent = andamentos.map(([info, nome]) => {
+    const nota = info.notas ? ` — ${info.notas.length > 140 ? `${info.notas.slice(0, 140)}…` : info.notas}` : '';
+    return `${nome} · ${situacoes[info.situacao]}${info.responsavel ? ` · ${info.responsavel}` : ''}${nota}`;
+  }).join('\n');
   return card;
 }
 
@@ -106,16 +187,32 @@ function normalizar(texto) {
   return texto.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
 }
 
+function sincronizarBotoesNavegacao() {
+  for (const opcao of get('views').querySelectorAll('button')) {
+    opcao.setAttribute('aria-pressed', String(opcao.dataset.view === dados.modo));
+  }
+  for (const opcao of get('inscricao-filter').querySelectorAll('button')) {
+    opcao.setAttribute('aria-pressed', String(opcao.dataset.inscricao === dados.inscricao));
+  }
+}
+
+function selecionarVisao(modo, inscricao = dados.inscricao) {
+  dados.modo = modo;
+  dados.inscricao = inscricao;
+  sincronizarBotoesNavegacao();
+  renderizar();
+}
+
 function renderizar() {
   const agora = new Date();
   const selecao = Object.fromEntries(new FormData(filtros));
   const termo = normalizar(selecao.termo.trim());
-  const resultado = priorizar(dados.catalogo, selecao.ordem, agora).filter(item => {
+  const baseVisao = priorizar(dados.catalogo, selecao.ordem, agora).filter(item => {
     const fase = janela(item, agora);
     const classe = classificacao(item, agora);
     const vistas = {
       abertas: fase === 'aberta' && classe !== 'incompativel',
-      acompanhamento: dados.andamento.some(info => info.oportunidade_id === item.id),
+      acompanhamento: dados.andamento.some(info => info.oportunidade_id === item.id && acompanhamentoRelevante(info)),
       acompanhar: fase === 'acompanhar',
       arquivo: fase === 'encerrada' || classe === 'incompativel'
     };
@@ -124,11 +221,42 @@ function renderizar() {
       (!selecao.modo || item[selecao.modo]) && (!termo || normalizar([item.titulo, item.organizador, item.resumo].join(' ')).includes(termo));
   });
 
-  get('stat-ready').textContent = dados.catalogo.filter(item => classificacao(item, agora) === 'pronta').length;
-  get('stat-pending').textContent = dados.catalogo.filter(item => classificacao(item, agora) === 'pendente').length;
-  get('stat-tracked').textContent = new Set(dados.andamento.map(item => item.oportunidade_id)).size;
+  const inscritosNaVisao = baseVisao.filter(item => inscricaoRegistrada(progresso(item.id, null)));
+  const faltamNaVisao = baseVisao.filter(item => !inscricaoRegistrada(progresso(item.id, null)));
+  const resultado = dados.inscricao === 'inscritos'
+    ? inscritosNaVisao
+    : dados.inscricao === 'faltam' ? faltamNaVisao : baseVisao;
+
+  const abertasAtivas = dados.catalogo.filter(item => janela(item, agora) === 'aberta' && classificacao(item, agora) !== 'incompativel');
+  const abertasInscritas = abertasAtivas.filter(item => inscricaoRegistrada(progresso(item.id, null)));
+  const abertasFaltam = abertasAtivas.filter(item => !inscricaoRegistrada(progresso(item.id, null)));
+  const totalInscritas = dados.catalogo.filter(item => inscricaoRegistrada(progresso(item.id, null))).length;
+
+  const pendentesComData = priorizar(abertasFaltam.filter(item => item.inscricao_fim || item.entrega_fim), 'prazo', agora);
+  const proximo = pendentesComData[0];
+
+  get('stat-missing').textContent = abertasFaltam.length;
+  get('stat-registered').textContent = totalInscritas;
   get('stat-watch').textContent = dados.catalogo.filter(item => janela(item, agora) === 'acompanhar').length;
-  get('list-title').textContent = expansao[dados.modo];
+  if (proximo) {
+    const urg = urgenciaPrazo(proximo, agora);
+    const dataRef = proximo.inscricao_fim || proximo.entrega_fim;
+    const diaMes = dataExibida(dataRef).slice(0, 5);
+    get('stat-next').textContent = `${diaMes} · ${urg.rotulo}`;
+    get('stat-next-sub').textContent = proximo.titulo;
+  } else {
+    get('stat-next').textContent = 'Em dia';
+    get('stat-next-sub').textContent = 'Nenhuma inscrição pendente com prazo';
+  }
+
+  get('count-todas').textContent = baseVisao.length;
+  get('count-faltam').textContent = faltamNaVisao.length;
+  get('count-inscritos').textContent = inscritosNaVisao.length;
+  const pct = abertasAtivas.length ? Math.round((abertasInscritas.length / abertasAtivas.length) * 100) : 0;
+  get('progress-text').textContent = `${abertasInscritas.length} de ${abertasAtivas.length} abertas inscritas (${pct}%)`;
+  get('progress-fill').style.width = `${pct}%`;
+
+  get('list-title').textContent = `${expansao[dados.modo]}${sufixoInscricao[dados.inscricao]}`;
   get('result-count').textContent = `${resultado.length} ${resultado.length === 1 ? 'oportunidade' : 'oportunidades'}`;
   get('empty').hidden = resultado.length !== 0;
   get('results').replaceChildren(...resultado.map(item => montarCard(item, agora)));
@@ -286,9 +414,25 @@ get('refresh').addEventListener('click', async () => {
 get('views').addEventListener('click', evento => {
   const botao = evento.target.closest('[data-view]');
   if (!botao) return;
-  dados.modo = botao.dataset.view;
-  for (const opcao of get('views').querySelectorAll('button')) opcao.setAttribute('aria-pressed', String(opcao === botao));
-  renderizar();
+  selecionarVisao(botao.dataset.view, dados.inscricao);
+});
+
+get('inscricao-filter').addEventListener('click', evento => {
+  const botao = evento.target.closest('[data-inscricao]');
+  if (!botao) return;
+  selecionarVisao(dados.modo, botao.dataset.inscricao);
+});
+
+document.querySelector('.stats').addEventListener('click', evento => {
+  const botao = evento.target.closest('[data-quick]');
+  if (!botao) return;
+  const acao = botao.dataset.quick;
+  if (acao === 'faltam') selecionarVisao('abertas', 'faltam');
+  else if (acao === 'inscritos') selecionarVisao('acompanhamento', 'inscritos');
+  else if (acao === 'proximo') {
+    filtros.elements.ordem.value = 'prazo';
+    selecionarVisao('abertas', 'faltam');
+  } else if (acao === 'acompanhar') selecionarVisao('acompanhar', 'todas');
 });
 
 filtros.addEventListener('submit', evento => evento.preventDefault());
@@ -381,41 +525,45 @@ function aplicarAcompanhamento(registro) {
   dados.andamento = andamento;
 }
 
-async function marcarInscricao(item, botao) {
+async function alternarInscricao(item, botao) {
   if (inscricoesPendentes.has(item.id)) return;
   const equipe = progresso(item.id, null);
-  if (inscricaoRegistrada(equipe)) {
+  if (equipe?.situacao === 'enviado' || equipe?.situacao === 'resultado') {
     abrirAcompanhamento(item);
     return;
   }
 
+  const desmarcar = equipe?.situacao === 'inscrito';
+  const novaSituacao = desmarcar ? 'avaliar' : 'inscrito';
   const conta = dados.sessao?.user.id;
   const feedback = get('app-status');
   inscricoesPendentes.add(item.id);
   botao.disabled = true;
-  status(feedback, 'Salvando inscrição da equipe…');
+  status(feedback, desmarcar ? 'Desmarcando inscrição da equipe…' : 'Salvando inscrição da equipe…');
   try {
     if (modoLocal) {
       aplicarAcompanhamento({
-        oportunidade_id: item.id, membro_id: null, responsavel: '', notas: '', ...equipe, situacao: 'inscrito'
+        oportunidade_id: item.id, membro_id: null, responsavel: '', notas: '', ...equipe, situacao: novaSituacao
       });
     } else {
       const tabela = client.from('radar_acompanhamento');
       const query = equipe
-        ? tabela.update({ situacao: 'inscrito' }).eq('id', equipe.id).eq('situacao', equipe.situacao)
-        : tabela.insert({ oportunidade_id: item.id, membro_id: null, situacao: 'inscrito' });
+        ? tabela.update({ situacao: novaSituacao }).eq('id', equipe.id).eq('situacao', equipe.situacao)
+        : tabela.insert({ oportunidade_id: item.id, membro_id: null, situacao: novaSituacao });
       const { data, error } = await query.select().maybeSingle();
       if (conta !== dados.sessao?.user.id) return;
-      if (error && error.code !== '23505') throw new Error('Não foi possível salvar a inscrição. Tente novamente.');
+      if (error && error.code !== '23505') throw new Error('Não foi possível atualizar a inscrição. Tente novamente.');
       if (data) aplicarAcompanhamento(data);
       else {
         if (!await carregarNuvem()) return;
-        if (!inscricaoRegistrada(progresso(item.id, null))) {
-          throw new Error('O acompanhamento mudou desde a última leitura. Confira a situação atual antes de marcar.');
+        const atual = progresso(item.id, null);
+        const concluido = desmarcar ? !inscricaoRegistrada(atual) : inscricaoRegistrada(atual);
+        if (!concluido) {
+          throw new Error('O acompanhamento mudou desde a última leitura. Confira a situação atual antes de alterar.');
         }
       }
     }
-    status(feedback, 'Inscrição da equipe marcada.');
+    status(feedback, desmarcar ? `Inscrição desmarcada: ${item.titulo}.` : `Inscrição da equipe marcada: ${item.titulo}.`);
   } catch (erro) {
     status(feedback, modoLocal ? 'O navegador não conseguiu guardar a inscrição.' : erro.message, true);
   } finally {
@@ -433,7 +581,7 @@ get('results').addEventListener('click', evento => {
   const item = botao && itemPorId(botao.dataset.id);
   if (!item) return;
   if (botao.dataset.action === 'edit') abrirEdicao(item);
-  else if (botao.dataset.action === 'register' && item.categoria === 'hackathon') marcarInscricao(item, botao);
+  else if (botao.dataset.action === 'register') alternarInscricao(item, botao);
   else if (botao.dataset.action === 'track') abrirAcompanhamento(item);
 });
 

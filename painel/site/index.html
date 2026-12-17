@@ -44,10 +44,23 @@
       </section>
       <p id="app-status" class="notice" role="status" hidden></p>
       <div class="stats" aria-label="Resumo do catálogo">
-        <div><span class="stat-label">Abertas · compatíveis</span><strong id="stat-ready">0</strong></div>
-        <div><span class="stat-label">Pedem verificação</span><strong id="stat-pending">0</strong></div>
-        <div><span class="stat-label">No acompanhamento</span><strong id="stat-tracked">0</strong></div>
-        <div><span class="stat-label">Editais e bolsas futuras</span><strong id="stat-watch">0</strong></div>
+        <button type="button" class="stat-card" data-quick="faltam">
+          <span class="stat-label">Faltam inscrever</span>
+          <strong id="stat-missing">0</strong>
+        </button>
+        <button type="button" class="stat-card stat-done" data-quick="inscritos">
+          <span class="stat-label">Já inscritos</span>
+          <strong id="stat-registered">0</strong>
+        </button>
+        <button type="button" class="stat-card stat-urgent" data-quick="proximo">
+          <span class="stat-label">Próximo prazo pendente</span>
+          <strong id="stat-next">—</strong>
+          <span id="stat-next-sub" class="stat-sub">Sem pendências com data</span>
+        </button>
+        <button type="button" class="stat-card" data-quick="acompanhar">
+          <span class="stat-label">Próximas chamadas</span>
+          <strong id="stat-watch">0</strong>
+        </button>
       </div>
 
       <nav id="views" class="views" aria-label="Visões">
@@ -57,13 +70,25 @@
         <button type="button" data-view="arquivo" aria-pressed="false">Fora do perfil e encerradas</button>
       </nav>
 
+      <div class="registration-bar">
+        <div id="inscricao-filter" class="segmented" role="group" aria-label="Filtrar por situação da inscrição">
+          <button type="button" data-inscricao="todas" aria-pressed="true">Todas <span class="pill-count" id="count-todas">0</span></button>
+          <button type="button" data-inscricao="faltam" aria-pressed="false">Faltam inscrever <span class="pill-count" id="count-faltam">0</span></button>
+          <button type="button" data-inscricao="inscritos" aria-pressed="false">Já inscritos <span class="pill-count" id="count-inscritos">0</span></button>
+        </div>
+        <div class="progress-box" aria-live="polite">
+          <span id="progress-text" class="progress-text">0 de 0 abertas inscritas</span>
+          <div class="progress-track" aria-hidden="true"><div id="progress-fill" class="progress-fill"></div></div>
+        </div>
+      </div>
+
       <form id="filters" class="filters">
         <label class="search">Buscar<input type="search" name="termo" placeholder="Evento, organizador ou tema"></label>
         <label>Categoria<select name="categoria"><option value="">Todas</option><option value="hackathon">Hackathons</option><option value="edital">Editais e desafios</option><option value="bolsa">Iniciação científica</option></select></label>
         <label>Prêmio<select name="premio"><option value="">Todos</option></select></label>
         <label>Formato<select name="modalidade"><option value="">Todos</option></select></label>
         <label>Participação<select name="modo"><option value="">Todas</option><option value="solo">Admite solo</option><option value="equipe">Admite a equipe</option></select></label>
-        <label>Ordenar<select name="ordem"><option value="relevancia">Relevância</option><option value="prazo">Prazo de inscrição</option></select></label>
+        <label>Ordenar<select name="ordem"><option value="prazo" selected>Prazo mais próximo</option><option value="entrega">Prazo de entrega</option><option value="relevancia">Relevância</option></select></label>
       </form>
       <div class="list-heading"><h2 id="list-title">Inscrições abertas</h2><span id="result-count" aria-live="polite"></span></div>
       <p id="empty" class="empty" hidden>Nenhuma oportunidade corresponde a estes filtros.</p>
@@ -75,19 +100,44 @@
   <template id="card">
     <article class="card">
       <div class="card-main">
-        <div class="badges"><span data-field="categoria"></span><span data-field="modalidade"></span><span data-field="status" class="status"></span></div>
-        <h3 data-field="titulo"></h3><p class="organizer" data-field="organizador"></p>
-        <p class="summary" data-field="resumo"></p>
+        <div class="badges">
+          <span data-field="categoria"></span>
+          <span data-field="modalidade"></span>
+          <span data-field="status" class="status"></span>
+          <span data-field="inscricao_badge" class="reg-badge"></span>
+        </div>
+        <h3 data-field="titulo"></h3>
+        <p class="organizer" data-field="organizador"></p>
       </div>
+
+      <div class="card-dates" data-field="datas_box">
+        <div class="date-urgency">
+          <span class="urgency-pill" data-field="urgencia"></span>
+          <span class="urgency-extra" data-field="urgencia_extra" hidden></span>
+        </div>
+        <div class="date-grid">
+          <div class="date-cell">
+            <span class="date-label" data-field="data1_label">Inscrição até</span>
+            <strong class="date-value" data-field="data1_valor"></strong>
+          </div>
+          <div class="date-cell" data-field="data2_box">
+            <span class="date-label" data-field="data2_label">Entrega</span>
+            <strong class="date-value" data-field="data2_valor"></strong>
+          </div>
+        </div>
+      </div>
+
+      <p class="summary" data-field="resumo"></p>
+
       <dl class="card-facts">
         <div><dt>Prêmio</dt><dd data-field="premio"></dd></div>
-        <div><dt>Prazo de inscrição</dt><dd data-field="prazo"></dd></div>
         <div><dt>Participação</dt><dd data-field="modo"></dd></div>
+        <div><dt>Idioma</dt><dd data-field="idioma"></dd></div>
       </dl>
       <details class="details"><summary>Ver regras e pontuação</summary><p data-field="regra"></p><p class="metadata" data-field="metadados"></p></details>
       <div class="card-actions">
+        <button type="button" class="register-btn" data-action="register">Marcar inscrito</button>
         <a class="button primary" target="_blank" rel="noopener noreferrer" data-field="link">Fonte oficial</a>
-        <button type="button" data-action="register" hidden>Marcar inscrição da equipe</button>
         <button type="button" data-action="track">Acompanhar</button>
         <button type="button" data-action="edit">Editar</button>
       </div>
