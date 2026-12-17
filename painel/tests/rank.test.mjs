@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
   classificacao, dataDestaque, dataExibida, dataLocal, diasRestantes,
-  inscricaoRegistrada, janela, pontuacao, priorizar, urgenciaPrazo
+  inscricaoRegistrada, janela, lerProjetoNotas, LIMITE_NOTAS, pontuacao,
+  priorizar, projetoPreenchido, serializarProjetoNotas, urgenciaPrazo
 } from '../site/rank.mjs';
 
 const catalogo = JSON.parse(await readFile(new URL('../dados/inicial.json', import.meta.url), 'utf8'));
@@ -78,4 +79,29 @@ test('controle de inscrição reconhece estados inscritos e pendentes', () => {
   assert.equal(inscricaoRegistrada({ situacao: 'preparar' }), false);
   assert.equal(inscricaoRegistrada({ situacao: 'descartado' }), false);
   assert.equal(inscricaoRegistrada(undefined), false);
+});
+
+test('controle de projeto serializa, lê e preserva notas simples anteriores', () => {
+  const legado = lerProjetoNotas('Fazer protótipo no fim de semana');
+  assert.equal(legado.consideracoes, 'Fazer protótipo no fim de semana');
+  assert.equal(legado.etapa, '');
+  assert.equal(projetoPreenchido(legado), true);
+
+  const salvo = serializarProjetoNotas({
+    nome: 'Sentinela Água',
+    etapa: 'desenvolvimento',
+    link: 'https://github.com/davi-eron/sentinela',
+    consideracoes: 'Backend pronto, falta integrar mapa',
+    log: [{ d: '17/12', a: 'Davi', t: 'Subimos a API inicial' }]
+  });
+  assert.ok(salvo.length <= LIMITE_NOTAS);
+  const lido = lerProjetoNotas(salvo);
+  assert.equal(lido.nome, 'Sentinela Água');
+  assert.equal(lido.etapa, 'desenvolvimento');
+  assert.equal(lido.link, 'https://github.com/davi-eron/sentinela');
+  assert.equal(lido.consideracoes, 'Backend pronto, falta integrar mapa');
+  assert.equal(lido.log.length, 1);
+  assert.equal(lido.log[0].a, 'Davi');
+  assert.equal(serializarProjetoNotas({}), '');
+  assert.equal(projetoPreenchido(lerProjetoNotas('')), false);
 });

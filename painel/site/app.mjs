@@ -1,6 +1,7 @@
 import config from './config.mjs';
 import {
-  categorias, premios, modalidades, situacoes,
+  categorias, premios, modalidades, situacoes, etapasProjeto, LIMITE_NOTAS,
+  lerProjetoNotas, serializarProjetoNotas, projetoPreenchido,
   dataLocal, dataExibida, dataDestaque, diasRestantes,
   inscricaoRegistrada, janela, urgenciaPrazo, classificacao, pontuacao, priorizar
 } from './rank.mjs';
@@ -20,10 +21,12 @@ const situacaoOportunidade = { pronta: 'Compatível', pendente: 'A verificar', i
 const marcas = [
   'categoria', 'modalidade', 'status', 'inscricao_badge', 'titulo', 'organizador',
   'datas_box', 'urgencia', 'urgencia_extra', 'data1_label', 'data1_valor', 'data2_box', 'data2_label', 'data2_valor',
-  'resumo', 'premio', 'modo', 'idioma', 'regra', 'metadados', 'andamento'
+  'resumo', 'premio', 'modo', 'idioma', 'regra', 'metadados',
+  'projeto_box', 'projeto_nome', 'projeto_etapa', 'projeto_resumo', 'projeto_link', 'andamento'
 ];
 const dados = { catalogo: [], andamento: [], modo: 'abertas', inscricao: 'todas', sessao: null };
 const inscricoesPendentes = new Set();
+let logEmEdicao = [];
 let client;
 let authSequence = 0;
 let loadSequence = 0;
@@ -39,6 +42,7 @@ setOptions(editForm.elements.categoria, categorias);
 setOptions(editForm.elements.premio_tipo, premios);
 setOptions(editForm.elements.modalidade, modalidades);
 setOptions(trackForm.elements.situacao, situacoes);
+setOptions(trackForm.elements.etapa, etapasProjeto);
 
 function status(element, texto, erro = false) {
   element.textContent = texto;
@@ -175,11 +179,57 @@ function montarCard(item, agora) {
 
   const solo = progresso(item.id, dados.sessao?.user.id ?? 'preview');
   const andamentos = [[equipe, 'Equipe'], [solo, 'Meu solo']].filter(([info]) => acompanhamentoRelevante(info));
-  campos.andamento.hidden = !andamentos.length;
-  campos.andamento.textContent = andamentos.map(([info, nome]) => {
-    const nota = info.notas ? ` — ${info.notas.length > 140 ? `${info.notas.slice(0, 140)}…` : info.notas}` : '';
-    return `${nome} · ${situacoes[info.situacao]}${info.responsavel ? ` · ${info.responsavel}` : ''}${nota}`;
-  }).join('\n');
+  const projetoEquipe = lerProjetoNotas(equipe?.notas);
+  const projetoSolo = lerProjetoNotas(solo?.notas);
+  const projetoAtivo = projetoPreenchido(projetoEquipe) ? projetoEquipe : projetoSolo;
+  const temProjeto = projetoPreenchido(projetoAtivo);
+
+  const botaoProjeto = card.querySelector('[data-action=track]');
+  const totalNotas = projetoAtivo.log.length + (projetoAtivo.consideracoes ? 1 : 0);
+  if (temProjeto) {
+    botaoProjeto.textContent = totalNotas ? `Projeto (${totalNotas})` : 'Projeto';
+    botaoProjeto.dataset.hasProject = 'true';
+  }
+
+  campos.projeto_box.hidden = !andamentos.length && !temProjeto;
+  if (!campos.projeto_box.hidden) {
+    const cabecalho = campos.projeto_box.querySelector('.project-head');
+    const mostrarCabecalho = Boolean(projetoAtivo.nome || projetoAtivo.etapa);
+    cabecalho.hidden = !mostrarCabecalho;
+    campos.projeto_nome.textContent = projetoAtivo.nome || 'Projeto da equipe';
+    if (projetoAtivo.etapa) {
+      campos.projeto_etapa.textContent = etapasProjeto[projetoAtivo.etapa];
+      campos.projeto_etapa.dataset.stage = projetoAtivo.etapa;
+      campos.projeto_etapa.hidden = false;
+    } else {
+      campos.projeto_etapa.hidden = true;
+    }
+
+    let resumoProjeto = '';
+    if (projetoAtivo.log.length) {
+      const ultima = projetoAtivo.log[0];
+      const prefixo = [ultima.d, ultima.a].filter(Boolean).join(' · ');
+      const extra = projetoAtivo.log.length > 1 ? ` (+${projetoAtivo.log.length - 1} no diário)` : '';
+      resumoProjeto = `${prefixo ? `${prefixo}: ` : ''}${ultima.t}${extra}`;
+    } else if (projetoAtivo.consideracoes) {
+      resumoProjeto = projetoAtivo.consideracoes;
+    }
+    if (resumoProjeto.length > 190) resumoProjeto = `${resumoProjeto.slice(0, 190)}…`;
+    campos.projeto_resumo.textContent = resumoProjeto;
+    campos.projeto_resumo.hidden = !resumoProjeto;
+
+    const linkProjeto = linkSeguro(projetoAtivo.link);
+    if (linkProjeto) {
+      campos.projeto_link.href = linkProjeto;
+      campos.projeto_link.hidden = false;
+    } else {
+      campos.projeto_link.hidden = true;
+    }
+
+    campos.andamento.textContent = andamentos.map(([info, nome]) => (
+      `${nome} · ${situacoes[info.situacao]}${info.responsavel ? ` · ${info.responsavel}` : ''}`
+    )).join('  |  ');
+  }
   return card;
 }
 
@@ -216,9 +266,16 @@ function renderizar() {
       acompanhar: fase === 'acompanhar',
       arquivo: fase === 'encerrada' || classe === 'incompativel'
     };
+    const equipe = progresso(item.id, null);
+    const projeto = lerProjetoNotas(equipe?.notas);
+    const textoBusca = [
+      item.titulo, item.organizador, item.resumo,
+      equipe?.responsavel ?? '', projeto.nome, projeto.consideracoes,
+      etapasProjeto[projeto.etapa] ?? '', ...projeto.log.map(entry => `${entry.a} ${entry.t}`)
+    ].join(' ');
     return vistas[dados.modo] && (!selecao.categoria || item.categoria === selecao.categoria) &&
       (!selecao.premio || item.premio_tipo === selecao.premio) && (!selecao.modalidade || item.modalidade === selecao.modalidade) &&
-      (!selecao.modo || item[selecao.modo]) && (!termo || normalizar([item.titulo, item.organizador, item.resumo].join(' ')).includes(termo));
+      (!selecao.modo || item[selecao.modo]) && (!termo || normalizar(textoBusca).includes(termo));
   });
 
   const inscritosNaVisao = baseVisao.filter(item => inscricaoRegistrada(progresso(item.id, null)));
@@ -501,11 +558,102 @@ function membroAtual() {
   return trackForm.elements.escopo.value === 'solo' ? dados.sessao?.user.id ?? 'preview' : null;
 }
 
+function autorPadrao() {
+  try {
+    return localStorage.getItem('radar-autor-v1') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function salvarAutorPadrao(autor) {
+  if (!autor) return;
+  try {
+    localStorage.setItem('radar-autor-v1', autor);
+  } catch {
+    // Armazenamento opcional.
+  }
+}
+
+function coletarProjetoDoFormulario(incluirRascunho = false) {
+  const log = [...logEmEdicao];
+  if (incluirRascunho) {
+    const rascunho = trackForm.elements.log_texto.value.trim();
+    if (rascunho) {
+      const autor = trackForm.elements.log_autor.value.trim() || trackForm.elements.responsavel.value.trim();
+      salvarAutorPadrao(autor);
+      log.unshift({ d: dataExibida(dataLocal()).slice(0, 5), a: autor, t: rascunho });
+    }
+  }
+  return {
+    nome: trackForm.elements.projeto_nome.value.trim(),
+    etapa: trackForm.elements.etapa.value,
+    link: trackForm.elements.projeto_link.value.trim(),
+    consideracoes: trackForm.elements.consideracoes.value.trim(),
+    log
+  };
+}
+
+function atualizarCapacidadeNotas() {
+  const serializado = serializarProjetoNotas(coletarProjetoDoFormulario(true));
+  const usado = serializado.length;
+  const el = get('notes-capacity');
+  el.textContent = `${usado} / ${LIMITE_NOTAS} caracteres`;
+  el.dataset.over = String(usado > LIMITE_NOTAS);
+}
+
+function renderizarDiario() {
+  const lista = get('devlog-list');
+  const vazio = get('devlog-empty');
+  vazio.hidden = logEmEdicao.length !== 0;
+  lista.replaceChildren(...logEmEdicao.map((entrada, indice) => {
+    const li = document.createElement('li');
+    li.className = 'devlog-item';
+    const meta = document.createElement('div');
+    meta.className = 'devlog-meta';
+    const info = document.createElement('span');
+    info.textContent = [entrada.d || 'Sem data', entrada.a].filter(Boolean).join(' · ');
+    const remover = document.createElement('button');
+    remover.type = 'button';
+    remover.className = 'devlog-remove';
+    remover.dataset.removeLog = String(indice);
+    remover.textContent = 'Remover';
+    meta.append(info, remover);
+    const corpo = document.createElement('p');
+    corpo.textContent = entrada.t;
+    li.append(meta, corpo);
+    return li;
+  }));
+  atualizarCapacidadeNotas();
+}
+
+function adicionarEntradaDiario() {
+  const texto = trackForm.elements.log_texto.value.trim();
+  if (!texto) {
+    trackForm.elements.log_texto.focus();
+    return;
+  }
+  const autor = trackForm.elements.log_autor.value.trim() || trackForm.elements.responsavel.value.trim();
+  salvarAutorPadrao(autor);
+  logEmEdicao.unshift({ d: dataExibida(dataLocal()).slice(0, 5), a: autor, t: texto });
+  trackForm.elements.log_texto.value = '';
+  renderizarDiario();
+  trackForm.elements.log_texto.focus();
+}
+
 function preencherAcompanhamento() {
   const registro = progresso(trackForm.elements.id.value, membroAtual());
+  const projeto = lerProjetoNotas(registro?.notas);
   trackForm.elements.situacao.value = registro?.situacao ?? 'avaliar';
   trackForm.elements.responsavel.value = registro?.responsavel ?? '';
-  trackForm.elements.notas.value = registro?.notas ?? '';
+  trackForm.elements.etapa.value = projeto.etapa;
+  trackForm.elements.projeto_nome.value = projeto.nome;
+  trackForm.elements.projeto_link.value = projeto.link;
+  trackForm.elements.consideracoes.value = projeto.consideracoes;
+  trackForm.elements.log_autor.value = autorPadrao() || registro?.responsavel || '';
+  trackForm.elements.log_texto.value = '';
+  logEmEdicao = projeto.log.map(item => ({ ...item }));
+  renderizarDiario();
 }
 
 function abrirAcompanhamento(item) {
@@ -585,22 +733,46 @@ get('results').addEventListener('click', evento => {
   else if (botao.dataset.action === 'track') abrirAcompanhamento(item);
 });
 
+get('add-log').addEventListener('click', adicionarEntradaDiario);
+trackForm.elements.log_texto.addEventListener('keydown', evento => {
+  if (evento.key === 'Enter') {
+    evento.preventDefault();
+    adicionarEntradaDiario();
+  }
+});
+get('devlog-list').addEventListener('click', evento => {
+  const botao = evento.target.closest('[data-remove-log]');
+  if (!botao) return;
+  logEmEdicao.splice(Number(botao.dataset.removeLog), 1);
+  renderizarDiario();
+});
+trackForm.addEventListener('input', atualizarCapacidadeNotas);
 trackForm.elements.escopo.addEventListener('change', preencherAcompanhamento);
 trackForm.addEventListener('submit', evento => {
   evento.preventDefault();
   processar(trackForm, get('track-feedback'), async () => {
-    const { id, situacao, responsavel, notas } = Object.fromEntries(new FormData(trackForm));
-    const registro = { oportunidade_id: id, membro_id: membroAtual(), situacao, responsavel: responsavel.trim(), notas: notas.trim() };
+    const id = trackForm.elements.id.value;
+    const situacao = trackForm.elements.situacao.value;
+    const responsavel = trackForm.elements.responsavel.value.trim();
+    const projeto = coletarProjetoDoFormulario(true);
+    if (projeto.link && !linkSeguro(projeto.link)) {
+      throw new Error('O link do projeto precisa começar com https:// e não incluir credenciais.');
+    }
+    const notas = serializarProjetoNotas(projeto);
+    if (notas.length > LIMITE_NOTAS) {
+      throw new Error(`O conteúdo do projeto passou do limite (${notas.length}/${LIMITE_NOTAS} caracteres). Resuma as considerações ou remova anotações antigas do diário.`);
+    }
+    const registro = { oportunidade_id: id, membro_id: membroAtual(), situacao, responsavel, notas };
     let salvo = registro;
     if (!modoLocal) {
       const { data, error } = await client.from('radar_acompanhamento').upsert(registro, { onConflict: 'oportunidade_id,membro_id' }).select().single();
-      if (error) throw new Error('Falha ao salvar o acompanhamento. Confira a conexão e seu acesso.');
+      if (error) throw new Error('Falha ao salvar o projeto. Confira a conexão e seu acesso.');
       salvo = data;
     }
     aplicarAcompanhamento(salvo);
     get('track-dialog').close();
     renderizar();
-    status(get('app-status'), registro.membro_id ? 'Acompanhamento individual salvo.' : 'Acompanhamento da equipe salvo.');
+    status(get('app-status'), registro.membro_id ? 'Projeto individual salvo.' : 'Projeto e considerações da equipe salvos.');
   });
 });
 

@@ -2,6 +2,77 @@ export const categorias = { hackathon: 'Hackathon', edital: 'Edital ou desafio',
 export const premios = { dinheiro: 'Dinheiro', equipamento: 'Equipamento', fomento: 'Fomento', bolsa: 'Bolsa', misto: 'Misto', incerto: 'A verificar' };
 export const modalidades = { online: 'Online', hibrido: 'Híbrido', presencial: 'Presencial', indefinido: 'A confirmar' };
 export const situacoes = { avaliar: 'A avaliar', preparar: 'Em preparação', inscrito: 'Inscrito', enviado: 'Enviado', resultado: 'Resultado registrado', descartado: 'Descartado' };
+export const etapasProjeto = {
+  '': 'Não iniciada',
+  ideacao: 'Ideação e escopo',
+  prototipo: 'Protótipo / arquitetura',
+  desenvolvimento: 'Em desenvolvimento',
+  pitch: 'Testes, pitch e vídeo',
+  pronto: 'Pronto para envio',
+  entregue: 'Entregue'
+};
+export const LIMITE_NOTAS = 2000;
+const PREFIXO_PROJETO = 'RADAR_PROJETO_V1:';
+
+export function lerProjetoNotas(notas) {
+  const vazio = { nome: '', etapa: '', link: '', consideracoes: '', log: [] };
+  if (typeof notas !== 'string' || !notas.trim()) return vazio;
+  if (!notas.startsWith(PREFIXO_PROJETO)) {
+    return { ...vazio, consideracoes: notas.trim() };
+  }
+  try {
+    const bruto = JSON.parse(notas.slice(PREFIXO_PROJETO.length));
+    const etapa = Object.hasOwn(etapasProjeto, bruto.etapa) ? bruto.etapa : '';
+    const log = Array.isArray(bruto.log)
+      ? bruto.log
+        .filter(item => item && typeof item.t === 'string' && item.t.trim())
+        .map(item => ({
+          d: typeof item.d === 'string' ? item.d.trim().slice(0, 16) : '',
+          a: typeof item.a === 'string' ? item.a.trim().slice(0, 40) : '',
+          t: item.t.trim().slice(0, 400)
+        }))
+      : [];
+    return {
+      nome: typeof bruto.nome === 'string' ? bruto.nome.trim().slice(0, 100) : '',
+      etapa,
+      link: typeof bruto.link === 'string' ? bruto.link.trim().slice(0, 240) : '',
+      consideracoes: typeof bruto.consideracoes === 'string' ? bruto.consideracoes.trim() : '',
+      log
+    };
+  } catch {
+    return { ...vazio, consideracoes: notas.trim() };
+  }
+}
+
+export function serializarProjetoNotas(projeto = {}) {
+  const nome = (projeto.nome ?? '').trim().slice(0, 100);
+  const etapa = Object.hasOwn(etapasProjeto, projeto.etapa) ? projeto.etapa : '';
+  const link = (projeto.link ?? '').trim().slice(0, 240);
+  const consideracoes = (projeto.consideracoes ?? '').trim();
+  const log = Array.isArray(projeto.log)
+    ? projeto.log
+      .filter(item => item && typeof item.t === 'string' && item.t.trim())
+      .map(item => {
+        const entrada = { t: item.t.trim().slice(0, 400) };
+        if (item.d?.trim()) entrada.d = item.d.trim().slice(0, 16);
+        if (item.a?.trim()) entrada.a = item.a.trim().slice(0, 40);
+        return entrada;
+      })
+    : [];
+
+  if (!nome && !etapa && !link && !log.length) return consideracoes;
+  const payload = { v: 1 };
+  if (nome) payload.nome = nome;
+  if (etapa) payload.etapa = etapa;
+  if (link) payload.link = link;
+  if (consideracoes) payload.consideracoes = consideracoes;
+  if (log.length) payload.log = log;
+  return `${PREFIXO_PROJETO}${JSON.stringify(payload)}`;
+}
+
+export function projetoPreenchido(projeto) {
+  return Boolean(projeto && (projeto.nome || projeto.etapa || projeto.link || projeto.consideracoes || projeto.log?.length));
+}
 
 const formatDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Fortaleza' });
 const formatHour = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' });

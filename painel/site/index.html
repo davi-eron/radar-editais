@@ -138,10 +138,20 @@
       <div class="card-actions">
         <button type="button" class="register-btn" data-action="register">Marcar inscrito</button>
         <a class="button primary" target="_blank" rel="noopener noreferrer" data-field="link">Fonte oficial</a>
-        <button type="button" data-action="track">Acompanhar</button>
+        <button type="button" data-action="track">Projeto e notas</button>
         <button type="button" data-action="edit">Editar</button>
       </div>
-      <p class="tracking" data-field="andamento" hidden></p>
+      <div class="project-box" data-field="projeto_box" hidden>
+        <div class="project-head">
+          <strong class="project-name" data-field="projeto_nome"></strong>
+          <span class="stage-pill" data-field="projeto_etapa" hidden></span>
+        </div>
+        <p class="project-note" data-field="projeto_resumo" hidden></p>
+        <div class="project-meta">
+          <span class="tracking" data-field="andamento"></span>
+          <a class="project-link" target="_blank" rel="noopener noreferrer" data-field="projeto_link" hidden>Abrir repositório / protótipo ↗</a>
+        </div>
+      </div>
     </article>
   </template>
 
@@ -180,14 +190,37 @@
 
   <dialog id="track-dialog" aria-labelledby="track-title">
     <form id="track-form">
-      <div class="dialog-heading"><h2 id="track-title">Acompanhamento</h2><button type="button" data-close>Fechar</button></div>
+      <div class="dialog-heading"><h2 id="track-title">Projeto e acompanhamento</h2><button type="button" data-close>Fechar</button></div>
       <input type="hidden" name="id">
-      <label>Visibilidade<select name="escopo"><option value="equipe">Equipe · visível para os quatro</option><option value="solo">Solo · só para mim</option></select></label>
-      <label>Situação<select name="situacao"></select></label>
-      <label>Responsável<input name="responsavel" maxlength="80" placeholder="Apelido ou iniciais"></label>
-      <label>Próximo passo ou anotação<textarea name="notas" rows="4" maxlength="2000"></textarea></label>
+      <div class="fields compact-fields">
+        <label>Visibilidade<select name="escopo"><option value="equipe">Equipe · visível para os quatro</option><option value="solo">Solo · só para mim</option></select></label>
+        <label>Situação da inscrição<select name="situacao"></select></label>
+        <label>Responsável<input name="responsavel" maxlength="80" placeholder="Quem está puxando"></label>
+        <label>Etapa do desenvolvimento<select name="etapa"></select></label>
+        <label class="full">Nome ou ideia do projeto<input name="projeto_nome" maxlength="100" placeholder="Ex.: Sentinela Água — app de alertas locais"></label>
+        <label class="full">Link do projeto (GitHub, Figma, Doc ou Demo)<input name="projeto_link" type="url" maxlength="240" placeholder="https://github.com/..."></label>
+        <label class="full">Considerações sobre o processo e desenvolvimento<textarea name="consideracoes" rows="3" maxlength="1400" placeholder="Arquitetura, regras técnicas, divisões da equipe, pendências para entrega…"></textarea></label>
+      </div>
+
+      <section class="devlog-section" aria-label="Diário de andamento">
+        <div class="devlog-head">
+          <h3>Diário do projeto</h3>
+          <span class="devlog-hint">Registre avanços, decisões e bloqueios por data</span>
+        </div>
+        <div class="devlog-compose">
+          <input name="log_autor" maxlength="40" placeholder="Seu nome" aria-label="Autor da anotação">
+          <input name="log_texto" maxlength="400" placeholder="Ex.: Protótipo pronto, falta gravar o pitch de 2 min" aria-label="Texto da anotação">
+          <button type="button" id="add-log">+ Anotar</button>
+        </div>
+        <ul id="devlog-list" class="devlog-list"></ul>
+        <p id="devlog-empty" class="devlog-empty">Nenhuma anotação no diário ainda.</p>
+      </section>
+
+      <div class="dialog-footer">
+        <span id="notes-capacity" class="capacity" aria-live="polite">0 / 2000 caracteres</span>
+        <button type="submit" class="primary">Salvar projeto</button>
+      </div>
       <p id="track-feedback" class="notice" role="status" hidden></p>
-      <button type="submit" class="primary">Salvar acompanhamento</button>
     </form>
   </dialog>
 </body>
