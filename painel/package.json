@@ -1,0 +1,12 @@
+{
+  "name": "radar-editais-painel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/build.mjs --preview",
+    "publico": "node scripts/build.mjs --publico",
+    "seed": "node scripts/seed.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

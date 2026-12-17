@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#10263b">
+  <title>Radar de Editais · Painel da equipe</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="./"><span class="brand-icon" aria-hidden="true"></span>Radar de Editais</a>
+      <div class="account"><span id="context">Painel privado</span><button id="sign-out" type="button" class="light" hidden>Sair</button></div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="access" class="access" aria-labelledby="access-title">
+      <div class="access-copy">
+        <h1 id="access-title">Entrar no Radar</h1>
+        <p>Priorize hackathons com premiação, acompanhe inscrições e prepare projetos para os próximos editais.</p>
+      </div>
+      <div class="login-card">
+        <p id="auth-status" class="notice" role="status">Verificando acesso…</p>
+        <form id="login" hidden>
+          <label>E-mail<input name="email" type="email" required autocomplete="username"></label>
+          <label>Senha<input name="senha" type="password" required autocomplete="current-password"></label>
+          <div class="form-actions"><button type="submit" class="primary">Entrar</button><button id="recover" type="button">Recuperar senha</button></div>
+        </form>
+        <form id="new-password" hidden>
+          <label>Nova senha<input name="senha" type="password" minlength="12" required autocomplete="new-password"></label>
+          <button class="primary" type="submit">Salvar senha</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="dashboard" hidden>
+      <section class="heading">
+        <div><p class="kicker">IFRN Parelhas</p><h1>Radar da equipe</h1><p>Hackathons, editais e bolsas com benefício concreto.</p></div>
+        <div class="heading-actions"><button id="refresh" type="button">Atualizar dados</button><button id="add" type="button" class="primary">Nova oportunidade</button></div>
+      </section>
+      <p id="app-status" class="notice" role="status" hidden></p>
+      <div class="stats" aria-label="Resumo do catálogo">
+        <div><span class="stat-label">Abertas · compatíveis</span><strong id="stat-ready">0</strong></div>
+        <div><span class="stat-label">Pedem verificação</span><strong id="stat-pending">0</strong></div>
+        <div><span class="stat-label">No acompanhamento</span><strong id="stat-tracked">0</strong></div>
+        <div><span class="stat-label">Editais e bolsas futuras</span><strong id="stat-watch">0</strong></div>
+      </div>
+
+      <nav id="views" class="views" aria-label="Visões">
+        <button type="button" data-view="abertas" aria-pressed="true">Inscrições abertas</button>
+        <button type="button" data-view="acompanhamento" aria-pressed="false">Acompanhamento</button>
+        <button type="button" data-view="acompanhar" aria-pressed="false">Próximas chamadas</button>
+        <button type="button" data-view="arquivo" aria-pressed="false">Fora do perfil e encerradas</button>
+      </nav>
+
+      <form id="filters" class="filters">
+        <label class="search">Buscar<input type="search" name="termo" placeholder="Evento, organizador ou tema"></label>
+        <label>Categoria<select name="categoria"><option value="">Todas</option><option value="hackathon">Hackathons</option><option value="edital">Editais e desafios</option><option value="bolsa">Iniciação científica</option></select></label>
+        <label>Prêmio<select name="premio"><option value="">Todos</option></select></label>
+        <label>Formato<select name="modalidade"><option value="">Todos</option></select></label>
+        <label>Participação<select name="modo"><option value="">Todas</option><option value="solo">Admite solo</option><option value="equipe">Admite a equipe</option></select></label>
+        <label>Ordenar<select name="ordem"><option value="relevancia">Relevância</option><option value="prazo">Prazo de inscrição</option></select></label>
+      </form>
+      <div class="list-heading"><h2 id="list-title">Inscrições abertas</h2><span id="result-count" aria-live="polite"></span></div>
+      <p id="empty" class="empty" hidden>Nenhuma oportunidade corresponde a estes filtros.</p>
+      <div id="results" class="results"></div>
+      <footer class="foot">Horários de Fortaleza. Confirme as regras e o prazo na fonte oficial antes de enviar.</footer>
+    </section>
+  </main>
+
+  <template id="card">
+    <article class="card">
+      <div class="card-main">
+        <div class="badges"><span data-field="categoria"></span><span data-field="modalidade"></span><span data-field="status" class="status"></span></div>
+        <h3 data-field="titulo"></h3><p class="organizer" data-field="organizador"></p>
+        <p class="summary" data-field="resumo"></p>
+      </div>
+      <dl class="card-facts">
+        <div><dt>Prêmio</dt><dd data-field="premio"></dd></div>
+        <div><dt>Prazo de inscrição</dt><dd data-field="prazo"></dd></div>
+        <div><dt>Participação</dt><dd data-field="modo"></dd></div>
+      </dl>
+      <details class="details"><summary>Ver regras e pontuação</summary><p data-field="regra"></p><p class="metadata" data-field="metadados"></p></details>
+      <div class="card-actions">
+        <a class="button primary" target="_blank" rel="noopener noreferrer" data-field="link">Fonte oficial</a>
+        <button type="button" data-action="register" hidden>Marcar inscrição da equipe</button>
+        <button type="button" data-action="track">Acompanhar</button>
+        <button type="button" data-action="edit">Editar</button>
+      </div>
+      <p class="tracking" data-field="andamento" hidden></p>
+    </article>
+  </template>
+
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-form">
+      <div class="dialog-heading"><h2 id="edit-title">Oportunidade</h2><button type="button" data-close>Fechar</button></div>
+      <input type="hidden" name="id">
+      <input type="hidden" name="versao">
+      <div class="fields">
+        <label>Título<input name="titulo" required maxlength="160"></label>
+        <label>Organizador<input name="organizador" required maxlength="140"></label>
+        <label>Categoria<select name="categoria"></select></label>
+        <label>Modalidade<select name="modalidade"></select></label>
+        <label>Idioma<select name="idioma"><option>Português</option><option>Inglês</option><option>A confirmar</option></select></label>
+        <label>Situação da inscrição<select name="fase"><option value="aberta">Aberta</option><option value="acompanhar">Acompanhar abertura</option><option value="encerrada">Encerrada</option></select></label>
+        <label>Elegibilidade para o grupo<select name="elegibilidade"><option value="pendente">A verificar</option><option value="confirmada">Compatível</option><option value="incompativel">Incompatível</option></select></label>
+        <label>Deslocamento obrigatório<select name="viagem"><option value="dispensada">Sem viagem obrigatória</option><option value="custeada">Passagem custeada</option><option value="a_confirmar">Custeio a confirmar</option><option value="sem_custeio">Passagem sem custeio</option></select></label>
+        <label>Tipo de prêmio<select name="premio_tipo"></select></label>
+        <label>Valor ou descrição do prêmio<input name="premio" required maxlength="180"></label>
+        <label>Evidência do prêmio<select name="evidencia"><option value="regulamento">Regulamento detalhado</option><option value="anuncio">Anúncio oficial</option><option value="divergente">Informações divergentes</option></select></label>
+        <label>Aderência a tecnologia e impacto social<select name="aderencia"><option value="5">5 · Muito alta</option><option value="4">4 · Alta</option><option value="3">3 · Média</option><option value="2">2 · Baixa</option><option value="1">1 · Muito baixa</option></select></label>
+        <label>Início da inscrição<input type="date" name="inscricao_inicio"></label>
+        <label>Fim da inscrição<input type="date" name="inscricao_fim"></label>
+        <label>Hora final em Fortaleza<input type="time" name="inscricao_hora"></label>
+        <label>Data final de entrega<input type="date" name="entrega_fim"></label>
+        <label>Verificada em<input type="date" name="verificada_em" required></label>
+        <label>Fonte oficial<input type="url" name="fonte" required placeholder="https://"></label>
+        <div class="full checks"><label><input type="checkbox" name="solo"> Aceita solo</label><label><input type="checkbox" name="equipe"> Aceita a equipe de quatro</label></div>
+        <label class="full">Resumo<textarea name="resumo" rows="2" maxlength="700" required></textarea></label>
+        <label class="full">Condições, restrições e dúvidas<textarea name="regra" rows="3" maxlength="700" required></textarea></label>
+      </div>
+      <p id="edit-feedback" class="notice" role="status" hidden></p>
+      <div class="form-actions"><button type="submit" class="primary">Salvar oportunidade</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="track-dialog" aria-labelledby="track-title">
+    <form id="track-form">
+      <div class="dialog-heading"><h2 id="track-title">Acompanhamento</h2><button type="button" data-close>Fechar</button></div>
+      <input type="hidden" name="id">
+      <label>Visibilidade<select name="escopo"><option value="equipe">Equipe · visível para os quatro</option><option value="solo">Solo · só para mim</option></select></label>
+      <label>Situação<select name="situacao"></select></label>
+      <label>Responsável<input name="responsavel" maxlength="80" placeholder="Apelido ou iniciais"></label>
+      <label>Próximo passo ou anotação<textarea name="notas" rows="4" maxlength="2000"></textarea></label>
+      <p id="track-feedback" class="notice" role="status" hidden></p>
+      <button type="submit" class="primary">Salvar acompanhamento</button>
+    </form>
+  </dialog>
+</body>
+</html>

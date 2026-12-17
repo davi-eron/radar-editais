@@ -4,6 +4,10 @@ Radar para estudantes do Técnico em Informática do IFRN Campus Parelhas. O rob
 
 O GitHub Actions roda o radar diariamente às 08h de Brasília (11h UTC). Um repositório público com o runner padrão `ubuntu-latest` mantém a execução gratuita. O histórico fica no próprio repositório. [Gratuidade no GitHub Actions](https://docs.github.com/en/actions/concepts/billing-and-usage)
 
+## Painel da equipe
+
+O painel tem uma prévia offline e pode ser publicado na Vercel com dados e logins privados no Supabase. Consulte a [configuração e os testes do painel](painel/README.md).
+
 ## Configurar no GitHub
 
 1. Crie um repositório público e envie os arquivos desta pasta para a branch padrão. A pasta `.github` contém o workflow e também precisa ser enviada.
